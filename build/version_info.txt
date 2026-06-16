@@ -1,0 +1,33 @@
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          u'040904B0',
+          [
+            StringStruct(u'CompanyName', u'Coordinador Eléctrico Nacional'),
+            StringStruct(u'FileDescription', u'Transformador MEDHOR → Medidas_Distribuidoras'),
+            StringStruct(u'FileVersion', u'1.0.0.0'),
+            StringStruct(u'InternalName', u'TransformMedhor'),
+            StringStruct(u'OriginalFilename', u'TransformMedhor.exe'),
+            StringStruct(u'ProductName', u'TransformMedhor'),
+            StringStruct(u'ProductVersion', u'1.0.0.0'),
+            StringStruct(u'LegalCopyright', u'© 2026 Coordinador Eléctrico Nacional'),
+          ]
+        )
+      ]
+    ),
+    VarFileInfo([VarStruct(u'Translation', [1033, 1200])])
+  ]
+)

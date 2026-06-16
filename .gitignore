@@ -1,0 +1,61 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python packaging / metadata
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Type checkers / linters / test cache
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# PyInstaller generated files
+dist/
+release/
+TransformMedhor.spec
+build/TransformMedhor/
+build/_pyinstaller/
+
+# Build artifacts / portable packages
+*.zip
+*.7z
+*.rar
+*.exe
+*.dll
+
+# Logs
+*.log
+TransformMedhor.log
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+~$*
+
+# Real input/output data - NEVER commit production data
+MEDHOR_*.csv
+Medidas_Distribuidoras_*.csv
+*_ERROR*.csv
+*.csv.tmp
+
+# Local editor settings
+.vscode/
+.idea/
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store

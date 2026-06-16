@@ -1,0 +1,31 @@
+# filtro_claves.toml
+# Configuración opcional para transformar solo algunas claves del MEDHOR.
+#
+# Por defecto:
+#   habilitado = false
+# Entonces se transforma TODO el archivo.
+#
+# Para filtrar:
+#   habilitado = true
+#   agregar las claves requeridas en la lista "claves".
+#
+# Importante:
+# - Las claves se comparan exactamente como vienen en el MEDHOR.
+# - No usar Excel para editar este archivo.
+# - Usar Bloc de notas, Notepad++ o VS Code.
+
+version_config = "1.0"
+
+habilitado = false
+
+# Modo profesional actual:
+# include = conserva solo las claves listadas.
+modo = "include"
+
+# Si estricto = true, la herramienta falla si alguna clave solicitada no aparece.
+estricto = true
+
+claves = [
+  # "ESSBIOBLA",
+  # "CGEDCURICGERB",
+]

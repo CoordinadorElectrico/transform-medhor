@@ -1,0 +1,40 @@
+# calendario_horario.toml
+# Configuración de días con duración horaria especial para TransformMedhor.
+#
+# Este archivo permite ajustar el campo "hora dia" sin tocar el código Python
+# ni recompilar el ejecutable.
+#
+# zona:
+#   "ALL"   aplica a SUR y NORTE
+#   "SUR"   aplica solo a MEDHOR_SUR_YYMM.csv
+#   "NORTE" aplica solo a MEDHOR_NORTE_YYMM.csv
+#
+# hora_dia_inicio / hora_dia_fin:
+#   Día normal:                    1 a 24
+#   Día con atraso horario:         1 a 25
+#   Día con adelanto horario:       2 a 24
+
+version_config = "1.0"
+timezone = "America/Santiago"
+
+[[reglas]]
+habilitado = true
+zona = "ALL"
+anio = 2026
+mes = 4
+dia = 4
+hora_dia_inicio = 1
+hora_dia_fin = 25
+descripcion = "Cambio horario invierno Chile 2026: atraso de 60 minutos; día operativo con 25 horas."
+fuente = "Cambio de hora informado para Chile continental."
+
+[[reglas]]
+habilitado = true
+zona = "ALL"
+anio = 2026
+mes = 9
+dia = 6
+hora_dia_inicio = 2
+hora_dia_fin = 24
+descripcion = "Cambio horario verano Chile 2026: adelanto de 60 minutos; día operativo inicia en hora dia 2."
+fuente = "Cambio proyectado para la noche del sábado 5 al domingo 6 de septiembre de 2026."

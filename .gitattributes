@@ -1,0 +1,23 @@
+* text=auto
+
+# Source code
+*.py text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+
+# Windows command scripts
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.txt text eol=crlf
+
+# CSV convention for generated/fixture files if ever committed intentionally
+*.csv text eol=crlf
+
+# Binary assets
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary
+*.exe binary
+*.dll binary
