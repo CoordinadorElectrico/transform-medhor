@@ -18,18 +18,20 @@ from tqdm import tqdm
 # -----------------------------
 # Constants / schema
 # -----------------------------
+APP_VERSION = "1.4.0"
+
 INPUT_RE = re.compile(r"^MEDHOR_(SUR|NORTE)_(\d{4})\.csv$", re.IGNORECASE)
 
 ClassificationMode = Literal["pre", "def", "relpre", "reldef"]
 
-CLASS_CODE: dict[str, int] = {
+CLASS_CODE: dict[ClassificationMode, int] = {
     "pre": 1,
     "def": 2,
     "relpre": 3,
     "reldef": 4,
 }
 
-CLASS_LABEL: dict[str, str] = {
+CLASS_LABEL: dict[ClassificationMode, str] = {
     "pre": "Preliminar",
     "def": "Definitivo",
     "relpre": "Reliquidación preliminar",
@@ -38,6 +40,9 @@ CLASS_LABEL: dict[str, str] = {
 
 VALID_ZONES = {"ALL", "SUR", "NORTE"}
 VALID_KEY_FILTER_MODES = {"include"}
+
+CALC_VERSION_MIN = 1
+CALC_VERSION_MAX = 999
 
 OUT_HEADER = [
     "hora mensual",
@@ -106,6 +111,7 @@ class KeyFilterConfig:
     strict: bool
     keys: tuple[str, ...]
     config_path: Optional[Path]
+    ignored_by_cli: bool
 
 
 # -----------------------------
@@ -117,10 +123,17 @@ def is_unc_path(p: Path) -> bool:
 
 
 def app_base_dir() -> Path:
-    # When frozen by PyInstaller, sys.executable points to the .exe
+    # When frozen by PyInstaller, sys.executable points to the .exe.
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
+
+
+def resolve_user_path(raw_path: str) -> Path:
+    p = Path(raw_path).expanduser()
+    if not p.is_absolute():
+        p = (Path.cwd() / p).resolve()
+    return p
 
 
 def setup_logger(log_path: Path) -> logging.Logger:
@@ -139,6 +152,46 @@ def setup_logger(log_path: Path) -> logging.Logger:
     logger.addHandler(fh)
 
     return logger
+
+
+def validate_calc_version(value: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("La versión de cálculo debe ser un número entero.")
+
+    if not (CALC_VERSION_MIN <= value <= CALC_VERSION_MAX):
+        raise ValueError(
+            f"Versión de cálculo inválida: {value}. "
+            f"Debe estar entre {CALC_VERSION_MIN} y {CALC_VERSION_MAX}."
+        )
+
+    return value
+
+
+def parse_calc_version_arg(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"Versión de cálculo inválida: {value!r}. Debe ser un entero entre "
+            f"{CALC_VERSION_MIN} y {CALC_VERSION_MAX}."
+        ) from exc
+
+    try:
+        return validate_calc_version(parsed)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def parse_positive_int_arg(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"Valor entero inválido: {value!r}.") from exc
+
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError(f"Valor inválido: {parsed}. Debe ser mayor que 0.")
+
+    return parsed
 
 
 def parse_meta_from_filename(input_path: Path) -> Meta:
@@ -245,7 +298,7 @@ def _require_bool(value: Any, field: str, idx: int | str) -> bool:
 
 
 def _require_int(value: Any, field: str, idx: int | str) -> int:
-    if not isinstance(value, int):
+    if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"{idx}: campo '{field}' debe ser entero.")
     return value
 
@@ -272,9 +325,7 @@ def resolve_calendar_config_path(raw_path: Optional[str]) -> Optional[Path]:
     If none exists, returns None and all days are treated as normal 1..24.
     """
     if raw_path:
-        p = Path(raw_path).expanduser()
-        if not p.is_absolute():
-            p = (Path.cwd() / p).resolve()
+        p = resolve_user_path(raw_path)
         if not p.exists():
             raise FileNotFoundError(f"No existe el archivo de configuración horaria: {p}")
         return p
@@ -508,9 +559,7 @@ def resolve_keys_config_path(raw_path: Optional[str]) -> Optional[Path]:
     If none exists, returns None and filter is disabled.
     """
     if raw_path:
-        p = Path(raw_path).expanduser()
-        if not p.is_absolute():
-            p = (Path.cwd() / p).resolve()
+        p = resolve_user_path(raw_path)
         if not p.exists():
             raise FileNotFoundError(f"No existe el archivo de filtro de claves: {p}")
         return p
@@ -528,10 +577,61 @@ def resolve_keys_config_path(raw_path: Optional[str]) -> Optional[Path]:
     return None
 
 
-def load_key_filter_config(config_path: Optional[Path], logger: logging.Logger) -> KeyFilterConfig:
+def resolve_keys_config_path_for_ignore(raw_path: Optional[str], logger: logging.Logger) -> Optional[Path]:
+    """
+    Best-effort key-filter path resolution for --ignore-key-filter / --no-key-filter.
+
+    Unlike resolve_keys_config_path(), this never fails if the file does not exist,
+    because the user explicitly requested that the key filter must not be applied.
+    """
+    if raw_path:
+        p = resolve_user_path(raw_path)
+        if p.exists():
+            return p.resolve()
+
+        logger.warning(
+            "Filtro de claves ignorado por parámetro. "
+            f"No se exige existencia del archivo indicado en --keys-config: {p}"
+        )
+        return None
+
+    return resolve_keys_config_path(None)
+
+
+def load_key_filter_config(
+    config_path: Optional[Path],
+    logger: logging.Logger,
+    *,
+    ignore_key_filter: bool = False,
+) -> KeyFilterConfig:
+    if ignore_key_filter:
+        if config_path is None:
+            logger.info("Filtro de claves: ignorado por parámetro; se transformarán todas las claves.")
+        else:
+            logger.info(
+                "Filtro de claves: configuración detectada pero ignorada por parámetro; "
+                f"se transformarán todas las claves. config={config_path}"
+            )
+
+        return KeyFilterConfig(
+            enabled=False,
+            mode="include",
+            strict=True,
+            keys=tuple(),
+            config_path=config_path,
+            ignored_by_cli=True,
+        )
+
     if config_path is None:
         logger.info("Filtro de claves: no se encontró configuración externa; se transformarán todas las claves.")
-        return KeyFilterConfig(enabled=False, mode="include", strict=True, keys=tuple(), config_path=None)
+        return KeyFilterConfig(
+            enabled=False,
+            mode="include",
+            strict=True,
+            keys=tuple(),
+            config_path=None,
+            ignored_by_cli=False,
+        )
 
     logger.info(f"Filtro de claves: {config_path}")
 
@@ -589,6 +689,7 @@ def load_key_filter_config(config_path: Optional[Path], logger: logging.Logger) 
         strict=strict,
         keys=tuple(keys),
         config_path=config_path,
+        ignored_by_cli=False,
     )
 
 
@@ -728,10 +829,12 @@ def build_lazy_query(
     input_path: Path,
     meta: Meta,
     clasificacion: ClassificationMode,
-    version: int,
+    calc_version: int,
     calendar_op: OperationalCalendar,
     key_filter: KeyFilterConfig,
 ) -> pl.LazyFrame:
+    calc_version = validate_calc_version(calc_version)
+
     lf = build_input_scan(input_path)
 
     if key_filter.enabled:
@@ -767,7 +870,7 @@ def build_lazy_query(
                 pl.lit(meta.fecha_inicio).alias("fecha inicio"),
                 pl.lit(meta.fecha_fin).alias("fecha fin"),
                 pl.lit(CLASS_CODE[clasificacion], dtype=pl.Int8).alias("clasificacion"),
-                pl.lit(version, dtype=pl.Int16).alias("version"),
+                pl.lit(calc_version, dtype=pl.Int16).alias("version"),
             ]
         )
     )
@@ -779,28 +882,39 @@ def transform(
     input_path: Path,
     output_path: Path,
     clasificacion: ClassificationMode,
-    version: int,
+    calc_version: int,
     chunk_size: int,
     count_for_progress: bool,
     calendar_config_path: Optional[Path],
     keys_config_path: Optional[Path],
+    ignore_key_filter: bool,
     logger: logging.Logger,
 ) -> None:
+    calc_version = validate_calc_version(calc_version)
+
     meta = parse_meta_from_filename(input_path)
 
+    logger.info(f"TransformMedhor versión software: {APP_VERSION}")
     logger.info(f"Entrada : {input_path}")
     logger.info(f"Salida  : {output_path}")
     logger.info(f"Meta    : zona={meta.zona}, yymm={meta.yymm}, año={meta.year}, mes={meta.month}")
     logger.info(
         "Params  : "
         f"clasificacion={clasificacion}({CLASS_CODE[clasificacion]} - {CLASS_LABEL[clasificacion]}), "
-        f"version={version}, chunk_size={chunk_size}"
+        f"calc_version={calc_version}, columna_csv_version={calc_version}, "
+        f"chunk_size={chunk_size}, count_for_progress={count_for_progress}, "
+        f"ignore_key_filter={ignore_key_filter}"
     )
 
     rules = load_calendar_rules(calendar_config_path, logger)
     calendar_op = build_operational_calendar(meta, rules, logger)
 
-    key_filter = load_key_filter_config(keys_config_path, logger)
+    key_filter = load_key_filter_config(keys_config_path, logger, ignore_key_filter=ignore_key_filter)
+    logger.info(
+        "Filtro de claves efectivo: "
+        f"enabled={key_filter.enabled}, ignored_by_cli={key_filter.ignored_by_cli}, "
+        f"config_path={key_filter.config_path}"
+    )
 
     total_rows: Optional[int] = None
     if count_for_progress:
@@ -815,7 +929,7 @@ def transform(
 
     t0 = time.perf_counter()
 
-    lf = build_lazy_query(input_path, meta, clasificacion, version, calendar_op, key_filter)
+    lf = build_lazy_query(input_path, meta, clasificacion, calc_version, calendar_op, key_filter)
 
     tmp_path = output_path.with_suffix(output_path.suffix + ".tmp")
     if tmp_path.exists():
@@ -826,7 +940,7 @@ def transform(
     pbar = tqdm(total=progress_total, desc=f"Transformando {input_path.name}", unit="rows", smoothing=0.05)
 
     try:
-        # IMPORTANT: write CRLF for legacy loaders
+        # IMPORTANT: write CRLF for legacy loaders.
         with tmp_path.open("w", encoding="utf-8", newline="") as f:
             f.write(";".join(OUT_HEADER) + "\r\n")
 
@@ -874,8 +988,25 @@ def build_parser() -> argparse.ArgumentParser:
         default="pre",
         help="pre=1, def=2, relpre=3, reldef=4",
     )
-    p.add_argument("--version", type=int, default=1, help="Versión del cálculo (default: 1)")
-    p.add_argument("--chunk-size", type=int, default=750_000, help="Filas por chunk (default: 750000)")
+    p.add_argument(
+        "--calc-version",
+        "--version",
+        dest="calc_version",
+        type=parse_calc_version_arg,
+        default=1,
+        metavar="N",
+        help=(
+            "Versión de cálculo que se escribirá en la columna CSV 'version'. "
+            f"Debe estar entre {CALC_VERSION_MIN} y {CALC_VERSION_MAX}. "
+            "Default: 1. Alias compatible: --version."
+        ),
+    )
+    p.add_argument(
+        "--chunk-size",
+        type=parse_positive_int_arg,
+        default=750_000,
+        help="Filas por chunk (default: 750000).",
+    )
     p.add_argument("--no-count", action="store_true", help="No contar filas antes (progreso indeterminado).")
     p.add_argument(
         "--calendar-config",
@@ -888,6 +1019,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         help="Ruta al archivo TOML de filtro de claves (ej: config\\filtro_claves.toml).",
+    )
+    p.add_argument(
+        "--ignore-key-filter",
+        "--no-key-filter",
+        dest="ignore_key_filter",
+        action="store_true",
+        help=(
+            "Ignora el filtro de claves en esta ejecución, aunque exista o esté activado "
+            "config\\filtro_claves.toml. Alias: --no-key-filter."
+        ),
     )
     return p
 
@@ -902,16 +1043,17 @@ def main() -> int:
             "--clasificacion pre|def|relpre|reldef"
         )
         print("Clasificaciones: pre=1, def=2, relpre=3, reldef=4")
+        print(f"Versión software: {APP_VERSION}")
+        print("Opcional: --calc-version N  (default: 1; alias compatible: --version N)")
         print('Opcional: --calendar-config "config\\calendario_horario.toml"')
         print('Opcional: --keys-config "config\\filtro_claves.toml"')
+        print("Opcional: --ignore-key-filter  (alias: --no-key-filter)")
         print(f"Log: {base_log_path}")
         return 2
 
     args = build_parser().parse_args()
 
-    input_path = Path(args.input_csv).expanduser()
-    if not input_path.is_absolute():
-        input_path = (Path.cwd() / input_path).resolve()
+    input_path = resolve_user_path(args.input_csv)
 
     if not input_path.exists():
         raise FileNotFoundError(f"No existe el archivo de entrada: {input_path}")
@@ -919,13 +1061,11 @@ def main() -> int:
     meta = parse_meta_from_filename(input_path)
 
     clasificacion: ClassificationMode = args.clasificacion
-    version: int = args.version
+    calc_version: int = validate_calc_version(args.calc_version)
     chunk_size: int = args.chunk_size
 
     if args.out:
-        output_path = Path(args.out).expanduser()
-        if not output_path.is_absolute():
-            output_path = (Path.cwd() / output_path).resolve()
+        output_path = resolve_user_path(args.out)
     else:
         output_path = default_output_path(input_path, meta, clasificacion)
 
@@ -946,11 +1086,18 @@ def main() -> int:
     else:
         logger.warning("No se usará configuración horaria externa. Todos los días se calcularán como 1..24.")
 
-    keys_config_path = resolve_keys_config_path(args.keys_config)
-    if keys_config_path is not None:
-        logger.info(f"Configuración de filtro de claves usada: {keys_config_path}")
+    if args.ignore_key_filter:
+        keys_config_path = resolve_keys_config_path_for_ignore(args.keys_config, logger)
+        if keys_config_path is not None:
+            logger.info(f"Configuración de filtro de claves detectada, pero será ignorada: {keys_config_path}")
+        else:
+            logger.info("No se aplicará filtro de claves por parámetro de ejecución.")
     else:
-        logger.warning("No se usará configuración externa de filtro de claves.")
+        keys_config_path = resolve_keys_config_path(args.keys_config)
+        if keys_config_path is not None:
+            logger.info(f"Configuración de filtro de claves usada: {keys_config_path}")
+        else:
+            logger.warning("No se usará configuración externa de filtro de claves.")
 
     disk_space_precheck(input_path, output_path, logger)
 
@@ -958,11 +1105,12 @@ def main() -> int:
         input_path=input_path,
         output_path=output_path,
         clasificacion=clasificacion,
-        version=version,
+        calc_version=calc_version,
         chunk_size=chunk_size,
         count_for_progress=(not args.no_count),
         calendar_config_path=calendar_config_path,
         keys_config_path=keys_config_path,
+        ignore_key_filter=args.ignore_key_filter,
         logger=logger,
     )
 
